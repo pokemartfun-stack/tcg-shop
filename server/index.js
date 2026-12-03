@@ -564,6 +564,14 @@ app.get('/', (_req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
 });
 
+// Styled 404 for unknown public pages (JSON 404 for unknown /api/*).
+app.use((req, res) => {
+  if (req.path.startsWith('/api/')) {
+    return res.status(404).json({ error: 'Not found' });
+  }
+  res.status(404).sendFile(path.join(__dirname, '..', 'public', '404.html'));
+});
+
 if (require.main === module) {
   Promise.all([
     productStore
