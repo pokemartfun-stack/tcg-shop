@@ -22,8 +22,13 @@ body {
   background: radial-gradient(1200px 600px at 10% -10%, #1e2740 0%, var(--bg) 55%);
   color: var(--text);
   min-height: 100vh;
+  display: flex;
+  flex-direction: column;
   line-height: 1.5;
 }
+/* Pin the footer to the bottom on short pages (empty cart) without covering content on tall ones. */
+body > main { flex: 1 0 auto; }
+.site-header, .site-footer, .hero-banner { flex-shrink: 0; }
 
 a { color: var(--accent); text-decoration: none; }
 a:hover { color: var(--accent-hover); }
@@ -96,6 +101,7 @@ a:hover { color: var(--accent-hover); }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
   border: none; border-radius: 10px; padding: 0.65rem 1rem;
+  min-height: 44px;
   font-weight: 600; font-size: 0.95rem; cursor: pointer;
   background: var(--accent); color: white;
 }
@@ -121,7 +127,7 @@ a:hover { color: var(--accent-hover); }
 .cart-item { display: flex; gap: 0.75rem; align-items: center; }
 .cart-item img { width: 56px; height: 78px; object-fit: cover; border-radius: 6px; background: var(--surface-2); }
 .qty-input {
-  width: 4rem; padding: 0.4rem 0.5rem; border-radius: 8px;
+  width: 4rem; min-width: 44px; min-height: 44px; padding: 0.4rem 0.5rem; border-radius: 8px;
   border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
 }
 .cart-summary {
@@ -289,8 +295,9 @@ a:hover { color: var(--accent-hover); }
 .gallery-thumbs button.active { border-color: var(--accent); }
 .gallery-thumbs img { width: 54px; height: 72px; object-fit: cover; border-radius: 4px; display: block; }
 .gallery-close {
-  position: absolute; top: -0.4rem; right: -0.2rem; width: 2.2rem; height: 2.2rem; border-radius: 999px;
+  position: absolute; top: -0.4rem; right: -0.2rem; width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 999px;
   border: none; background: #fff; color: #111; font-size: 1.4rem; line-height: 1; cursor: pointer; z-index: 2;
+  display: flex; align-items: center; justify-content: center;
 }
 
 /* ======================================================================
@@ -333,12 +340,18 @@ a:hover { color: var(--accent-hover); }
 .card { transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease; }
 .card:hover { transform: translateY(-4px); box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45); border-color: #4a5372; }
 .card-body { gap: 0.4rem; }
+.card-kicker {
+  display: block;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  color: var(--muted);
+  font-weight: 600;
+}
 .card-body h2 {
   font-size: 1rem; line-height: 1.35;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  min-height: calc(1.35em * 2);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
-.card-body .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-body .meta { white-space: normal; }
 .price { font-size: 1.35rem; font-weight: 800; color: #fff; letter-spacing: -0.01em; }
 .photo-count { backdrop-filter: blur(4px); }
 
@@ -352,7 +365,7 @@ a:hover { color: var(--accent-hover); }
 }
 .gallery-nav {
   position: absolute; top: 50%; transform: translateY(-50%);
-  width: 2.8rem; height: 2.8rem; border-radius: 999px; border: none; cursor: pointer;
+  width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 999px; border: none; cursor: pointer;
   background: rgba(255, 255, 255, 0.9); color: #111; font-size: 1.5rem; line-height: 1;
   display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,.4);
 }
@@ -371,7 +384,7 @@ a:hover { color: var(--accent-hover); }
   .gallery-main { height: min(58vh, calc(100dvh - 11rem)); }
   /* Keep the close control inside the scroll box so overflow:auto cannot clip it. */
   .gallery-close { top: 0.5rem; right: 0.5rem; }
-  .gallery-nav { width: 2.3rem; height: 2.3rem; font-size: 1.2rem; }
+  .gallery-nav { width: 44px; height: 44px; min-width: 44px; min-height: 44px; font-size: 1.2rem; }
 }
 
 /* ======================================================================
@@ -897,3 +910,124 @@ html.has-page-bg .site-footer { background: rgba(12, 15, 26, 0.86); backdrop-fil
   color: #f2f4f8; text-shadow: none; line-height: 1.5;
 }
 html.has-page-bg .hero > p.hero-intro { color: #f2f4f8; text-shadow: none; }
+
+
+/* Homepage Vinted reviews link: a single plain text link above the footer.
+   Kept out of the optional Trainer Reviews block so it stays visible when that section is off.
+   No star ratings or review counts. min 44px tap target. */
+.vinted-reviews {
+  display: flex;
+  justify-content: center;
+  margin: 1.25rem 0 0.35rem;
+}
+.vinted-reviews-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 1.1rem;
+  font-weight: 700;
+  color: var(--poke-yellow);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  background: rgba(14, 22, 52, 0.82);
+  border: 1px solid rgba(255, 203, 5, 0.35);
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.vinted-reviews-link:hover { color: #fff; }
+.vinted-reviews-link:focus-visible { outline: 2px solid var(--poke-yellow); outline-offset: 2px; }
+
+
+/* ======================================================================
+   Accessibility fixes (WCAG 2.2 AA, Dec 2026).
+   Contrast, skip link, sold-out text, form chrome, tap targets that
+   WEB-5 does not already cover.
+   ====================================================================== */
+:root {
+  --btn-bg: #C52E0B;
+  --btn-bg-hover: #B82A0A;
+  --link: #8cc2ff;
+}
+
+.skip-link {
+  position: absolute; left: 0.75rem; top: 0.75rem;
+  transform: translateY(-200%);
+  background: var(--poke-yellow); color: var(--poke-navy);
+  padding: 0.6rem 1rem; border-radius: 8px; z-index: 200;
+  min-height: 44px; font-weight: 700; text-decoration: none;
+  display: inline-flex; align-items: center;
+}
+.skip-link:focus, .skip-link:focus-visible {
+  transform: none;
+  outline: 3px solid #fff; outline-offset: 2px;
+}
+
+/* H1: primary button contrast (white on #C52E0B = 5.57:1; hover 6.22:1) */
+.btn, .btn.purchase-pay, .purchase-pay {
+  background: var(--btn-bg);
+  color: #fff;
+}
+.btn:hover, .btn.purchase-pay:hover, .purchase-pay:hover {
+  background: var(--btn-bg-hover);
+}
+.card.sold-out .btn[disabled],
+.card.sold-out .btn[aria-disabled="true"] {
+  background: #8a2410; color: #fff; opacity: 1;
+}
+
+/* H2: default body links — info pages already use this in .prose a */
+a { color: var(--link); }
+.empty a, .no-order a, #cart-empty a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* H5: checkboxes at least 24px, row 44px */
+input[type="checkbox"] {
+  width: 24px; height: 24px; min-width: 24px; min-height: 24px;
+  accent-color: var(--poke-yellow);
+}
+.check, .check-row, .purchase-page .check-row {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 44px;
+}
+.check input, .check-row input, .purchase-page .check-row input {
+  width: 24px; height: 24px; min-width: 24px; min-height: 24px;
+}
+
+/* H6: fade only the sold-out photo, keep text at full contrast */
+.card.sold-out { opacity: 1; }
+.card.sold-out img { filter: grayscale(1); opacity: 0.65; }
+
+/* M1: input borders 3:1+ */
+.filters input, .filters select,
+.form-row input, .form-row select, .form-row textarea,
+.qty-input {
+  border-color: #8b95aa;
+}
+
+/* M2: placeholders */
+.filters input::placeholder,
+.form-row input::placeholder,
+.purchase-page input::placeholder,
+input::placeholder, textarea::placeholder {
+  color: #a8b0c0;
+  opacity: 1;
+}
+
+/* M3: dark stroke on the wordmark so the yellow letters stay sharp */
+.brand-name {
+  -webkit-text-stroke: 3px #0a1020;
+}
+@media (max-width: 640px) {
+  .brand-name { -webkit-text-stroke-width: 2.5px; }
+}
+
+/* M7: remaining tap targets */
+.tabs button { min-height: 44px; }
+.filters input, .filters select { min-height: 44px; }
+.form-row input, .form-row select { min-height: 44px; }
+.brand { min-height: 44px; align-items: center; }
+.btn { min-height: 44px; }

@@ -30,3 +30,56 @@
 .no-order{max-width:520px;margin:0 auto;text-align:center;}
 .no-order .btn{display:block;width:100%;text-align:center;}
 .no-order-back{margin:14px 0 0!important;}
+
+/* Short-page footer pin: don't let margin:auto vertically centre purchase mains in a flex body. */
+.purchase-shell { margin-top: 0; margin-bottom: 0; }
+/* Tap targets of at least 44px */
+.section-title { align-items: center; }
+.purchase-page .linkish {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; min-width: 44px; padding: 0 0.6rem; border-radius: 8px;
+}
+.drawer-quantity button { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.drawer-quantity .remove { min-width: 44px; min-height: 44px; padding: 0 0.6rem; }
+.drawer-footer > a:last-child {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 44px; margin: 8px 14px;
+}
+@media (max-width: 800px) {
+  .cart-table td .btn { min-height: 44px; min-width: 44px; }
+}
+/* Test-mode banner on checkout, matching the shop/cart .banner.test colours. */
+.demo-notice.test {
+  background: rgba(240, 193, 75, 0.16);
+  border: 1px solid rgba(255, 203, 5, 0.55);
+  color: #ffe27a;
+}
+
+/* Accessibility fixes (WCAG 2.2 AA, Dec 2026). */
+.purchase-page input, .purchase-page select {
+  border-color: #8b95aa;
+}
+.purchase-page input::placeholder {
+  color: #a8b0c0;
+  opacity: 1;
+}
+.purchase-page .check-row input {
+  width: 24px; min-height: 24px; height: 24px;
+}
+.purchase-page .linkish {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; min-width: 44px; padding: 0 0.6rem;
+}
+.purchase-page main a:not(.btn):not(.linkish) {
+  color: #8cc2ff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.btn, .purchase-pay, .btn.purchase-pay {
+  background: #C52E0B;
+  color: #fff;
+  min-height: 44px;
+}
+.btn:hover, .purchase-pay:hover, .btn.purchase-pay:hover {
+  background: #B82A0A;
+}
