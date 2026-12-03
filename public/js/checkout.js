@@ -32,7 +32,7 @@ async function init() {
  try {
  config=await api('/api/config');
  if(config.user) { $('email').value=config.user.email; $('guest-hint').textContent='Signed in as '+config.user.email; }
- if(config.mode.demo) { $('mode-banner').hidden=false; $('mode-banner').textContent='Demo checkout — no money will be taken.'; $('btn-pay').textContent='Complete demo order'; }
+ if(config.mode.demo) { $('mode-banner').hidden=false; $('mode-banner').textContent='Demo checkout — no money will be taken.'; $('btn-pay').textContent='Complete demo order'; } else if(config.mode.stripe && config.mode.stripeMode === 'test') { const banner=$('mode-banner'); banner.hidden=false; banner.classList.add('test'); banner.textContent='Test mode: Stripe test cards only — no real money is taken.'; }
  const loaded=await renderSummary();
  if(!loaded.items.length){ location.replace('/cart.html'); return; } // nothing to pay for: send them to the cart page
  $('summary-toggle').onclick=()=>{const open=$('summary-toggle').getAttribute('aria-expanded')!=='true';$('summary-toggle').setAttribute('aria-expanded',open);$('summary-content').classList.toggle('expanded',open);$('summary-chevron').textContent=open?'⌃':'⌄';};

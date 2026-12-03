@@ -79,17 +79,35 @@ function stockLabel(p) {
   return `<span class="stock-badge">${p.stock} in stock</span>`;
 }
 
+// Display-only split: a leading "Pokemon TCG" / "Pokémon TCG" becomes a muted kicker.
+// Stored product titles are not changed. The remainder is shown in the card h2.
+function cardTitleParts(title) {
+  const raw = String(title ?? '');
+  const m = raw.match(/^(pokemon|pokémon)\s+tcg(?:\s*[-–—:]\s*|\s+)(\S.*)$/i);
+  if (!m) return { kicker: null, heading: raw };
+  const heading = m[2].trim();
+  // Ignore a leftover separator with no real remainder (e.g. "Pokemon TCG -").
+  if (!heading || !/[A-Za-z0-9]/.test(heading)) return { kicker: null, heading: raw };
+  return { kicker: 'Pokémon TCG', heading };
+}
+
+function cardTitleHtml(title) {
+  const { kicker, heading } = cardTitleParts(title);
+  const kickerHtml = kicker ? `<span class="card-kicker">${escapeHtml(kicker)}</span>` : '';
+  return `${kickerHtml}<h2>${escapeHtml(heading)}</h2>`;
+}
+
 function cardHtml(p) {
   const out = p.stock < 1;
   return `
     <article class="card${out ? ' sold-out' : ''}" data-product-id="${escapeHtml(p.id)}">
-      <div class="card-img" data-gallery="${escapeHtml(p.id)}" role="button" tabindex="0" aria-label="View photos of ${escapeHtml(p.title)}">
+      <div class="card-img" data-gallery="${escapeHtml(p.id)}" role="button" tabindex="0" aria-label="View photos of ${escapeHtml(p.title)}${(p.images || []).length > 1 ? `, ${p.images.length} photos` : ''}${out ? ', out of stock' : ''}">
         <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" width="400" height="560" loading="lazy" />
-        ${(p.images || []).length > 1 ? `<span class="photo-count">📷 ${p.images.length}</span>` : ''}
-        ${out ? '<span class="ribbon">Out of stock</span>' : ''}
+        ${(p.images || []).length > 1 ? `<span class="photo-count" aria-hidden="true">📷 ${p.images.length}</span>` : ''}
+        ${out ? '<span class="ribbon" aria-hidden="true">Out of stock</span>' : ''}
       </div>
       <div class="card-body">
-        <h2>${escapeHtml(p.title)}</h2>
+        ${cardTitleHtml(p.title)}
         <div class="meta">${escapeHtml(p.condition)} · ${escapeHtml(p.category)}</div>
         <div class="meta">${stockLabel(p)}</div>
         <div class="price">${formatGbp(p.price_gbp)}</div>
@@ -280,6 +298,7 @@ function showGalleryPhoto(i) {
   box.querySelector('.gallery-counter').textContent = many ? `${galleryIdx + 1} / ${galleryImgs.length}` : '';
 }
 
+let galleryReturnFocus = null;
 function openGallery(id) {
   const p = ALL.find((x) => x.id === id);
   if (!p) return;
@@ -302,7 +321,7 @@ function openGallery(id) {
     </div>`;
     document.body.appendChild(box);
     box.addEventListener('click', (e) => {
-      if (e.target === box || e.target.closest('.gallery-close')) return box.classList.remove('open');
+      if (e.target === box || e.target.closest('.gallery-close')) { box.classList.remove('open'); if (galleryReturnFocus && galleryReturnFocus.focus) galleryReturnFocus.focus(); return; }
       if (e.target.closest('.gallery-nav.prev')) return showGalleryPhoto(galleryIdx - 1);
       if (e.target.closest('.gallery-nav.next')) return showGalleryPhoto(galleryIdx + 1);
       const t = e.target.closest('[data-idx]');
@@ -331,6 +350,26 @@ function openGallery(id) {
     : '';
   showGalleryPhoto(0);
   box.classList.add('open');
+  galleryReturnFocus = document.activeElement;
+  const closeBtn = box.querySelector('.gallery-close');
+  if (closeBtn) closeBtn.focus();
+  if (!box.dataset.a11yTrap) {
+    box.dataset.a11yTrap = '1';
+    box.addEventListener('keydown', (e) => {
+      if (!box.classList.contains('open')) return;
+      if (e.key === 'Escape') {
+        box.classList.remove('open');
+        if (galleryReturnFocus && galleryReturnFocus.focus) galleryReturnFocus.focus();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const list = [...box.querySelectorAll('button, [href], input, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled && el.offsetParent !== null);
+      if (!list.length) return;
+      const i = list.indexOf(document.activeElement);
+      if (e.shiftKey && (i <= 0)) { e.preventDefault(); list[list.length - 1].focus(); }
+      else if (!e.shiftKey && (i === list.length - 1 || i === -1)) { e.preventDefault(); list[0].focus(); }
+    });
+  }
 }
 
 function escapeHtml(s) {

@@ -33,13 +33,31 @@ async function refreshAuthUI() {
   }
 }
 
+let modalReturnFocus = null;
+
+function focusables(root) {
+  return [...root.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((el) => {
+    if (el.closest('[hidden]')) return false;
+    const cs = window.getComputedStyle(el);
+    return cs.display !== 'none' && cs.visibility !== 'hidden';
+  });
+}
+
 function openModal(id) {
   const el = document.getElementById(id);
-  if (el) el.classList.add('open');
+  if (!el) return;
+  modalReturnFocus = document.activeElement;
+  el.classList.add('open');
+  el.setAttribute('aria-hidden', 'false');
+  const first = focusables(el)[0];
+  if (first) first.focus();
 }
 function closeModal(id) {
   const el = document.getElementById(id);
-  if (el) el.classList.remove('open');
+  if (!el) return;
+  el.classList.remove('open');
+  el.setAttribute('aria-hidden', 'true');
+  if (modalReturnFocus && modalReturnFocus.focus) modalReturnFocus.focus();
 }
 
 function wireAuthModal() {
@@ -58,6 +76,20 @@ function wireAuthModal() {
   });
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop) closeModal('auth-modal');
+  });
+  backdrop.addEventListener('keydown', (e) => {
+    if (!backdrop.classList.contains('open')) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeModal('auth-modal');
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const list = focusables(backdrop);
+    if (!list.length) return;
+    const i = list.indexOf(document.activeElement);
+    if (e.shiftKey && (i <= 0)) { e.preventDefault(); list[list.length - 1].focus(); }
+    else if (!e.shiftKey && (i === list.length - 1 || i === -1)) { e.preventDefault(); list[0].focus(); }
   });
 
   document.querySelectorAll('[data-auth-tab]').forEach((btn) => {
@@ -123,12 +155,15 @@ function setAuthTab(tab) {
   const reg = document.getElementById('register-panel');
   if (login) login.hidden = tab !== 'login';
   if (reg) reg.hidden = tab !== 'register';
+  const panel = tab === 'register' ? reg : login;
+  const field = panel && panel.querySelector('input');
+  if (field && document.getElementById('auth-modal')?.classList.contains('open')) field.focus();
 }
 
 function authModalHtml() {
   return `
   <div class="modal-backdrop" id="auth-modal" aria-hidden="true">
-    <div class="modal" role="dialog" aria-labelledby="auth-title">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
       <h2 id="auth-title">Account</h2>
       <p class="hint">Optional — you can also checkout as a guest.</p>
       <div class="tabs">
@@ -137,8 +172,8 @@ function authModalHtml() {
       </div>
       <div id="login-panel">
         <form id="login-form">
-          <div class="form-row"><label>Email</label><input name="email" type="email" required autocomplete="email"></div>
-          <div class="form-row"><label>Password</label><input name="password" type="password" required autocomplete="current-password"></div>
+          <div class="form-row"><label for="login-email">Email</label><input id="login-email" name="email" type="email" required autocomplete="email"></div>
+          <div class="form-row"><label for="login-password">Password</label><input id="login-password" name="password" type="password" required autocomplete="current-password"></div>
           <p class="error" id="login-error"></p>
           <div class="modal-actions">
             <button type="button" class="btn secondary" data-close-auth>Cancel</button>
@@ -148,9 +183,9 @@ function authModalHtml() {
       </div>
       <div id="register-panel" hidden>
         <form id="register-form">
-          <div class="form-row"><label>Name</label><input name="name" type="text" autocomplete="name"></div>
-          <div class="form-row"><label>Email</label><input name="email" type="email" required autocomplete="email"></div>
-          <div class="form-row"><label>Password (min 8 characters)</label><input name="password" type="password" required minlength="8" autocomplete="new-password"></div>
+          <div class="form-row"><label for="register-name">Name</label><input id="register-name" name="name" type="text" autocomplete="name"></div>
+          <div class="form-row"><label for="register-email">Email</label><input id="register-email" name="email" type="email" required autocomplete="email"></div>
+          <div class="form-row"><label for="register-password">Password (min 8 characters)</label><input id="register-password" name="password" type="password" required minlength="8" autocomplete="new-password"></div>
           <p class="error" id="register-error"></p>
           <div class="modal-actions">
             <button type="button" class="btn secondary" data-close-auth>Cancel</button>

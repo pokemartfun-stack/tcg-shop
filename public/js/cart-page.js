@@ -5,12 +5,19 @@ async function showModeBanner() {
   const cfg = await api('/api/config');
   const banner = document.getElementById('mode-banner');
   if (!banner) return;
+  banner.classList.remove('ok', 'test');
   if (cfg.mode.demo) {
     banner.hidden = false;
     banner.textContent = 'Demo mode — checkout will not charge a real card or PayPal account.';
-  } else {
-    banner.hidden = true;
+    return;
   }
+  if (cfg.mode.stripe && cfg.mode.stripeMode === 'test') {
+    banner.hidden = false;
+    banner.classList.add('test');
+    banner.textContent = 'Test mode: Stripe test cards only — no real money is taken.';
+    return;
+  }
+  banner.hidden = true;
 }
 
 async function renderCart() {
@@ -55,7 +62,7 @@ async function renderCart() {
       </td>
       <td class="hide-sm">${escapeHtml(line.condition)}</td>
       <td>
-        <input class="qty-input" type="number" min="1" max="${line.stock}" value="${line.qty}" data-qty="${line.productId}" />
+        <input class="qty-input" type="number" min="1" max="${line.stock}" value="${line.qty}" data-qty="${line.productId}" aria-label="Quantity for ${escapeHtml(line.title)}" />
       </td>
       <td>${formatGbp(line.line_total)}</td>
       <td><button type="button" class="btn secondary" data-remove="${line.productId}">Remove</button></td>
