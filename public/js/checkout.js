@@ -89,13 +89,19 @@ function loadPayPal(clientId) {
             application_context: { shipping_preference: d.address.line1 ? 'SET_PROVIDED_ADDRESS' : 'NO_SHIPPING' },
           });
         },
-        onApprove: async (data, actions) => {
-          await actions.order.capture();
-          const { order } = await api('/api/checkout/paypal/record', {
-            method: 'POST',
-            body: { ...(readDetails() || { email: document.getElementById('email').value }), paypalOrderId: data.orderID },
-          });
-          success(order);
+        onApprove: async (data) => {
+          // The server checks the order with PayPal, captures it there (only if the amount and stock
+          // are right) and records it — the browser no longer captures the payment itself.
+          try {
+            const { order } = await api('/api/checkout/paypal/record', {
+              method: 'POST',
+              body: { ...(readDetails() || { email: document.getElementById('email').value }), paypalOrderId: data.orderID },
+            });
+            success(order);
+          } catch (e) {
+            document.getElementById('checkout-error').textContent = e.message;
+            renderSummary();
+          }
         },
         onError: (err) => {
           document.getElementById('checkout-error').textContent = String(err);

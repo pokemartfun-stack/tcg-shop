@@ -265,11 +265,11 @@
   // Open the window straight away (inside the click) so pop-up blockers allow it, then fill it.
   function printWindow() {
     const w = window.open('', '_blank');
-    if (w) w.document.write('<p style="font-family:Arial;padding:20px">Loading…</p>');
+    if (w) w.document.write('<p>Loading…</p>');
     return w;
   }
   async function authed(url) {
-    const res = await fetch('/api/admin' + url, { headers: { Authorization: 'Bearer ' + A().token() }, credentials: 'same-origin' });
+    const res = await fetch('/api/admin' + url, { credentials: 'same-origin' });
     if (!res.ok) {
       const d = await res.json().catch(() => ({}));
       const e = new Error(d.error || `HTTP ${res.status}`); e.data = d; throw e;
@@ -339,7 +339,7 @@
   async function download(kind) {
     if (!checkRange()) return;
     try {
-      const res = await fetch(`/api/admin/sales/${kind}?` + query(), { headers: { Authorization: 'Bearer ' + A().token() }, credentials: 'same-origin' });
+      const res = await fetch(`/api/admin/sales/${kind}?` + query(), { credentials: 'same-origin' });
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))).error) || `Download failed (HTTP ${res.status})`);
       const blob = await res.blob();
       const name = (/filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '') || [])[1] || `sales.${kind}`;

@@ -12,7 +12,10 @@
     return CAT.TABS.map((t) => `<optgroup label="${esc(t.label)} tab">${t.categories.map((c) =>
       `<option${c === cur ? ' selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>`).join('');
   }
-  let token = sessionStorage.getItem('adminToken') || '';
+  // Signed in = the HttpOnly `admin` cookie (JavaScript never sees it). Changes also send this CSRF
+  // token, kept in memory only and fetched again from /api/admin/session after a reload.
+  let csrf = '';
+  try { sessionStorage.removeItem('adminToken'); } catch { /* old versions stored the token here */ }
 
   function msg(text, ok) {
     const el = $('#msg');
@@ -26,7 +29,7 @@
       method,
       headers: {
         ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
-        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+        ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
       },
       body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
       credentials: 'same-origin',
@@ -47,8 +50,7 @@
   }
 
   function showLogin() {
-    token = '';
-    sessionStorage.removeItem('adminToken');
+    csrf = '';
     $('#panel').hidden = true;
     $('#login-box').hidden = false;
     const pwForm = $('#login-form');
@@ -74,12 +76,10 @@
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // shared with admin-sales.js (Sales section)
-  function setToken(t) {
-    token = t || '';
-    if (token) sessionStorage.setItem('adminToken', token);
-    else sessionStorage.removeItem('adminToken');
+  function setCsrf(t) {
+    csrf = t || '';
   }
-  window.TCGAdmin = { api, msg, syncNote, esc, token: () => token, setToken, showPanel, showLogin };
+  window.TCGAdmin = { api, msg, syncNote, esc, signedIn: () => Boolean(csrf), setCsrf, showPanel, showLogin };
 
   let LAST = [];
 
@@ -99,7 +99,7 @@
           <div class="thumbs">${(() => { const imgs = p.images && p.images.length ? p.images : [p.image]; const n = imgs.length; return imgs.map((u, i) => `
             <span class="t${i === 0 ? ' cover' : ''}"><img src="${esc(u)}" alt="" loading="lazy" title="${i === 0 ? 'Cover photo' : 'Photo ' + (i + 1)}" />${u.startsWith('/images/') && n <= 1 ? '' : `<button type="button" class="rm" data-act="rmimg" data-idx="${i}" title="Remove photo">×</button>`}
               ${n > 1 ? `<span class="ord">${i > 0 ? `<button type="button" data-act="mvimg" data-idx="${i}" data-dir="-1" title="Move left">◀</button>` : ''}${i > 0 ? `<button type="button" data-act="cover" data-idx="${i}" title="Set as cover">★</button>` : '<em>cover</em>'}${i < n - 1 ? `<button type="button" data-act="mvimg" data-idx="${i}" data-dir="1" title="Move right">▶</button>` : ''}</span>` : ''}</span>`).join(''); })()}</div>
-          <label class="btnlike" style="font-size:12px;cursor:pointer;color:#60a5fa">Upload photo(s)<input type="file" multiple data-act="addimg" accept="image/jpeg,image/png,image/webp,.heic,.heif,.jpg,.jpeg,.png,.webp" /></label>
+          <label class="btnlike photo-upload">Upload photo(s)<input type="file" multiple data-act="addimg" accept="image/jpeg,image/png,image/webp,.heic,.heif,.jpg,.jpeg,.png,.webp" /></label>
         </td>
         <td class="col-id" data-label="ID">${esc(p.id)}</td>
         <td class="col-title" data-label="Title">${esc(p.title)} ${p.stock < 1 ? '<span class="oos">OUT OF STOCK</span>' : ''}<br><small>${esc(p.condition)}</small>
@@ -554,7 +554,7 @@
         showCodeStep();
         return;
       }
-      setToken(d.token);
+      setCsrf(d.csrf);
       msg('');
       await showPanel();
     } catch (err) { msg(err.message); }
@@ -563,7 +563,7 @@
   async function finish2fa(body) {
     const d = await api('POST', '/login/2fa', { pending: pending2fa, ...body });
     pending2fa = '';
-    setToken(d.token);
+    setCsrf(d.csrf);
     showPasswordStep();
     msg('');
     await showPanel();
@@ -872,5 +872,9 @@
     }
   });
 
-  if (token) showPanel().catch(showLogin);
+  // Still signed in from before a reload? The cookie decides; this also gets the CSRF token back.
+  fetch('/api/admin/session', { credentials: 'same-origin' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => { if (d && d.csrf) { setCsrf(d.csrf); return showPanel(); } return null; })
+    .catch(showLogin);
 })();

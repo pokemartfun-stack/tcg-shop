@@ -37,7 +37,7 @@
   }
 
   async function loadSecurity() {
-    if (!A() || !A().token()) return;
+    if (!A() || !A().signedIn()) return;
     try {
       const st = await A().api('GET', '/security');
       renderStatus(st);

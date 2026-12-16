@@ -39,7 +39,7 @@
   // ---------- downloads (admin login is sent as a header, so we fetch and save the file) ----------
   async function download(url, fallbackName) {
     try {
-      const res = await fetch('/api/admin' + url, { headers: { Authorization: 'Bearer ' + A().token() }, credentials: 'same-origin' });
+      const res = await fetch('/api/admin' + url, { credentials: 'same-origin' });
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))).error) || `Download failed (HTTP ${res.status})`);
       const blob = await res.blob();
       const name = (/filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '') || [])[1] || fallbackName;
