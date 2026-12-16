@@ -29,6 +29,7 @@ function readCategory(body) {
 }
 
 const TOKENS = new Map(); // token -> expiry
+const CSRF = new Map(); // token -> CSRF token (sent back by the admin page in the X-CSRF-Token header)
 const TTL = 12 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_FAILS = 5;
@@ -69,10 +70,26 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
-function tokenFrom(req) {
+// The admin page signs in with the HttpOnly `admin` cookie (JavaScript never sees the session token)
+// plus a CSRF token in the X-CSRF-Token header on every change. An Authorization: Bearer header is
+// still accepted for scripts/tests: browsers never add it on their own, so it cannot be forged
+// cross-site and needs no CSRF token.
+function bearerFrom(req) {
   const h = req.headers.authorization || '';
-  if (h.startsWith('Bearer ')) return h.slice(7);
-  return (req.cookies && req.cookies.admin) || null;
+  return h.startsWith('Bearer ') ? h.slice(7) : null;
+}
+
+function tokenFrom(req) {
+  return bearerFrom(req) || (req.cookies && req.cookies.admin) || null;
+}
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+function csrfOk(req, t) {
+  if (bearerFrom(req) || SAFE_METHODS.has(req.method)) return true;
+  const expected = CSRF.get(t);
+  const given = req.headers['x-csrf-token'];
+  return Boolean(expected && given) && safeEqual(given, expected);
 }
 
 function requireAdmin(req, res, next) {
@@ -80,10 +97,16 @@ function requireAdmin(req, res, next) {
   const t = tokenFrom(req);
   const exp = t && TOKENS.get(t);
   if (!exp || exp < Date.now()) {
-    if (t) TOKENS.delete(t);
+    if (t) { TOKENS.delete(t); CSRF.delete(t); }
     return res.status(401).json({ error: 'Not logged in' });
   }
+  if (!csrfOk(req, t)) return res.status(403).json({ error: 'Your admin session check failed. Please reload the page and try again.' });
   next();
+}
+
+function cookieFlags() {
+  const secure = process.env.NODE_ENV === 'production' || (process.env.BASE_URL || '').startsWith('https') ? '; Secure' : '';
+  return `Path=/api/admin; HttpOnly; SameSite=Strict${secure}`;
 }
 
 const router = express.Router();
@@ -92,10 +115,12 @@ router.use(express.json({ limit: '5mb' }));
 function issueSession(req, res) {
   clearLoginFailures(req);
   const token = crypto.randomBytes(24).toString('hex');
+  const csrf = crypto.randomBytes(24).toString('hex');
   TOKENS.set(token, Date.now() + TTL);
-  const secure = process.env.NODE_ENV === 'production' || (process.env.BASE_URL || '').startsWith('https') ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `admin=${token}; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=${TTL / 1000}${secure}`);
-  res.json({ ok: true, token });
+  CSRF.set(token, csrf);
+  res.setHeader('Set-Cookie', `admin=${token}; ${cookieFlags()}; Max-Age=${TTL / 1000}`);
+  // The session token is only in the HttpOnly cookie, never in the reply; the page keeps `csrf` in memory.
+  res.json({ ok: true, csrf });
 }
 
 router.post('/login', async (req, res) => {
@@ -121,12 +146,18 @@ admin2fa.mountLogin(router, { issueSession, loginLimited, recordLoginFailure });
 
 router.post('/logout', (req, res) => {
   const t = tokenFrom(req);
-  if (t) TOKENS.delete(t);
-  res.setHeader('Set-Cookie', 'admin=; Path=/api/admin; Max-Age=0');
+  if (t) { TOKENS.delete(t); CSRF.delete(t); }
+  res.setHeader('Set-Cookie', `admin=; ${cookieFlags()}; Max-Age=0`);
   res.json({ ok: true });
 });
 
 router.use(requireAdmin);
+
+// The admin page calls this on load: still signed in (cookie) -> its CSRF token for this session.
+router.get('/session', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, csrf: CSRF.get(tokenFrom(req)) || null });
+});
 admin2fa.mountSecurity(router, { tokenFrom, loginLimited, recordLoginFailure, clearLoginFailures });
 
 

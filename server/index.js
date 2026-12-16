@@ -26,6 +26,9 @@ const {
   orderFromSessionMetadata,
 } = payments;
 const postage = require('./postage');
+const paypal = require('./paypal');
+const securityHeaders = require('./security-headers');
+const { loginLimiter, registerLimiter } = require('./rate-limit');
 
 const PORT = Number(process.env.PORT) || 3847;
 const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
@@ -149,6 +152,25 @@ function setSessionCookie(res, token) {
   );
 }
 
+/** Stripe client_reference_id for a checkout: a hash of the shopper's session cookie (never the cookie itself). */
+function stripeOwnerRef(sessionToken) {
+  return 'sess_' + crypto.createHash('sha256').update(String(sessionToken || '')).digest('hex').slice(0, 40);
+}
+
+/**
+ * Did THIS browser start that Stripe checkout? Yes if the session id is remembered in its shop
+ * session, or (after a server restart wiped the in-memory sessions) if the session cookie it still
+ * sends hashes to the checkout's client_reference_id.
+ */
+function ownsStripeSession(req, session) {
+  if ((req.session.stripeSessions || []).includes(session.id)) return true;
+  const presented = (req.headers['x-session-token'] && String(req.headers['x-session-token'])) || (req.cookies && req.cookies.session) || '';
+  if (!presented || !session.client_reference_id) return false;
+  const a = Buffer.from(stripeOwnerRef(presented));
+  const b = Buffer.from(String(session.client_reference_id));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 // ---------------- Stripe: record a paid Checkout Session exactly once ----------------
 const STRIPE_RECORDING = new Map(); // stripe session id -> in-flight recording promise
 
@@ -218,14 +240,13 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  // frame-ancestors only: a fuller CSP would need to allow Stripe, PayPal, Leaflet/OSM,
-  // postcodes.io and the inline scripts/styles already used on these pages.
-  res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
   if ((process.env.BASE_URL || BASE_URL).startsWith('https')) {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
   next();
 });
+// Content-Security-Policy + Permissions-Policy (server/security-headers.js)
+app.use(securityHeaders.headers);
 // Stripe webhook: needs the RAW body for the signature check, so it is registered before express.json.
 app.post('/api/stripe/webhook', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -263,7 +284,7 @@ app.post('/api/stripe/webhook', express.raw({ type: '*/*', limit: '1mb' }), asyn
   }
 });
 app.use(express.json({ limit: '5mb' }));
-app.use(parseCookies);
+app.use(parseCookies); // before the admin router, which reads the HttpOnly admin cookie
 app.use('/api/admin', admin.router);
 app.get('/admin', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'admin.html')));
 // Banner: local file, else fetched from the GitHub repo after a restart.
@@ -287,7 +308,7 @@ app.get(['/checkout', '/checkout.html'], (req, res, next) => {
 });
 // Customer pages: HTML with the current banner / background / logo already filled in.
 app.use(require('./page-render').handler);
-app.use(express.static(path.join(__dirname, '..', 'public')));
+app.use(express.static(path.join(__dirname, '..', 'public'), { setHeaders: securityHeaders.staticCacheControl }));
 // Uploaded photos: local disk (UPLOADS_DIR or public/uploads), then GitHub fallback after a restart.
 const images = require('./images');
 app.use('/uploads', express.static(images.uploadsDir(), { maxAge: '1d' }));
@@ -366,7 +387,7 @@ app.post('/api/cart/remove', (req, res) => {
   res.json(enrich(req.session.cart, products));
 });
 
-app.post('/api/auth/register', async (req, res) => {
+app.post('/api/auth/register', registerLimiter, async (req, res) => {
   const { email, password, name } = req.body || {};
   const result = auth.register(email, password, name);
   if (!result.ok) return res.status(400).json({ error: result.error });
@@ -376,7 +397,7 @@ app.post('/api/auth/register', async (req, res) => {
   res.json({ user: result.user });
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', loginLimiter, (req, res) => {
   const { email, password } = req.body || {};
   const result = auth.login(email, password);
   if (!result.ok) return res.status(401).json({ error: result.error });
@@ -458,8 +479,10 @@ app.post('/api/checkout/stripe', async (req, res) => {
       successUrl: `${BASE_URL}/success.html?session_id={CHECKOUT_SESSION_ID}`,
       cancelUrl: `${BASE_URL}/checkout`,
       customerEmail: email,
+      clientReferenceId: stripeOwnerRef(req.sessionToken),
       metadata: { ...(orderMetadata({ enriched, address: details.address, email, userId: user && user.id }) || {}), marketing_opt_in: details.marketing_opt_in ? '1' : '0' },
     });
+    req.session.stripeSessions = [...(req.session.stripeSessions || []), session.id].slice(-20);
     PENDING_STRIPE.set(session.id, {
       enriched,
       email: email || null,
@@ -471,18 +494,21 @@ app.post('/api/checkout/stripe', async (req, res) => {
     res.json({ url: session.url, id: session.id });
   } catch (err) {
     console.error('Stripe error', err);
-    res.status(500).json({ error: err.message || 'Stripe checkout failed' });
+    res.status(500).json({ error: 'Card checkout could not be started. Please try again in a moment.' });
   }
 });
 
+// Order confirmation after the Stripe redirect: only for the shopper who started that checkout.
+const STRIPE_SESSION_ID_RE = /^cs_(test|live)_[A-Za-z0-9_]{4,255}$/;
+const STRIPE_NOT_FOUND = 'Order not found';
 app.get('/api/checkout/stripe/session/:id', async (req, res) => {
   const mode = paymentMode(process.env);
-  if (!mode.stripe) {
-    return res.status(400).json({ error: 'Stripe not configured' });
-  }
+  const id = String(req.params.id || '');
+  if (!mode.stripe || !STRIPE_SESSION_ID_RE.test(id)) return res.status(404).json({ error: STRIPE_NOT_FOUND });
   try {
     const stripe = payments.getStripe();
-    const session = await stripe.checkout.sessions.retrieve(req.params.id);
+    const session = await stripe.checkout.sessions.retrieve(id);
+    if (!session || session.id !== id || !ownsStripeSession(req, session)) return res.status(404).json({ error: STRIPE_NOT_FOUND });
     if (session.payment_status === 'paid') {
       req.session.cart = emptyCart();
       await recordStripeSession(session, 'success page');
@@ -497,7 +523,8 @@ app.get('/api/checkout/stripe/session/:id', async (req, res) => {
       ...(session.payment_status === 'paid' && ordersStore.find(session.id) ? { token: ordersStore.find(session.id).access_token } : {}),
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Stripe session lookup failed:', err && err.message);
+    res.status(404).json({ error: STRIPE_NOT_FOUND });
   }
 });
 
@@ -512,14 +539,47 @@ app.get('/api/checkout/stock-check', (req, res) => {
   res.json({ ok: true, subtotal: enriched.subtotal, postage: enriched.postage, total: enriched.total });
 });
 
+const PAYPAL_RECORDING = new Map(); // paypal order id -> in-flight recording promise
+const PAYPAL_FAILED = 'We could not confirm your PayPal payment, so the order was not placed. If PayPal shows a payment, please contact us and we will sort it out.';
+
+/** The order already saved for this PayPal order id, if THIS shopper session recorded it (safe retry). */
+function ownPayPalOrder(req, id) {
+  const saved = ordersStore.find(id);
+  if (!saved) return null;
+  return (req.session.paypalOrders || []).includes(id) ? saved : false;
+}
+
 app.post('/api/checkout/paypal/record', async (req, res) => {
   const mode = paymentMode(process.env);
+  const paypalOrderId = req.body && req.body.paypalOrderId ? String(req.body.paypalOrderId) : '';
+  const livePaid = Boolean(mode.paypal && paypalOrderId);
+  if (livePaid) {
+    if (!paypal.ORDER_ID_RE.test(paypalOrderId)) return res.status(400).json({ error: PAYPAL_FAILED });
+    // Idempotent: a retry (double click, network blip) returns the order already recorded, never a second one.
+    while (PAYPAL_RECORDING.has(paypalOrderId)) await PAYPAL_RECORDING.get(paypalOrderId);
+    const own = ownPayPalOrder(req, paypalOrderId);
+    if (own) return res.json({ order: { ...own, access_token: own.access_token, order_number: own.order_number } });
+    if (own === false) return res.status(400).json({ error: PAYPAL_FAILED });
+    // Hold a lock on this PayPal order id until it is saved, so a parallel retry waits and then
+    // finds the saved order instead of taking the stock twice.
+    let release;
+    PAYPAL_RECORDING.set(paypalOrderId, new Promise((r) => { release = r; }));
+    try {
+      return await recordPayPal(req, res, mode, paypalOrderId, true);
+    } finally {
+      PAYPAL_RECORDING.delete(paypalOrderId);
+      release();
+    }
+  }
+  return recordPayPal(req, res, mode, '', false);
+});
+
+async function recordPayPal(req, res, mode, paypalOrderId, livePaid) {
   const products = loadProducts();
   const enriched = enrich(req.session.cart, products);
   if (!enriched.items.length) {
     return res.status(400).json({ error: 'Your cart is empty' });
   }
-  const livePaid = Boolean(mode.paypal && req.body && req.body.paypalOrderId);
   if (!livePaid && !mode.demo) {
     return res.status(403).json({ error: 'Demo checkout is turned off because card or PayPal payments are set up. Please pay in the usual way.' });
   }
@@ -529,13 +589,42 @@ app.post('/api/checkout/paypal/record', async (req, res) => {
   }
   const user = req.session.userId ? auth.findById(req.session.userId) : null;
   const details = checkoutDetails(req, user);
-  // The PayPal page only opens after the same check passed in the browser, so a paid order is
-  // always recorded; a missing address is flagged on the order instead of losing the payment.
   if (details.error && !livePaid) return detailsError(res, details);
+  let verified = null;
+  if (livePaid) {
+    // Never trust the browser: ask PayPal for the order, capture it here if it is only approved,
+    // and record it only if it is COMPLETED for exactly the server-priced cart total in GBP.
+    if (!paypal.configured()) {
+      console.error('PayPal order', paypalOrderId, 'not recorded: set PAYPAL_CLIENT_SECRET (and PAYPAL_ENV=live for real payments) so the server can confirm PayPal payments');
+      return res.status(400).json({ error: PAYPAL_FAILED });
+    }
+    const expected = { pence: Math.round((enriched.total != null ? enriched.total : enriched.subtotal) * 100), currency: 'GBP' };
+    const work = paypal.confirmOrder(paypalOrderId, expected, {
+      // Not captured yet: refuse BEFORE taking money when the address or stock is not OK.
+      beforeCapture: () => {
+        if (details.error) return () => detailsError(res, details);
+        const problems = productStore.checkStock(cartLines(enriched));
+        if (problems.length) return () => stockError(res, problems, products, req.session.cart);
+        return null;
+      },
+    });
+    try {
+      verified = await work;
+    } catch (err) {
+      console.error('PayPal check failed for order', paypalOrderId, '-', err.message);
+      verified = { ok: false, reason: 'PayPal API error', charged: null };
+    }
+    if (!verified.ok) {
+      if (verified.refusal) return verified.refusal();
+      if (verified.charged) console.error(`PayPal order ${paypalOrderId} was captured but NOT recorded (${verified.reason}) — check it in PayPal and refund if needed`);
+      else console.error(`PayPal order ${paypalOrderId} not recorded: ${verified.reason}`);
+      return res.status(400).json({ error: PAYPAL_FAILED });
+    }
+  }
   const taken = await productStore.decrementStock(cartLines(enriched), 'paypal order');
   if (!taken.ok && !livePaid) return stockError(res, taken.problems, products, req.session.cart);
   const order = {
-    id: (req.body && req.body.paypalOrderId) || `pp_${crypto.randomUUID().slice(0, 8)}`,
+    id: livePaid ? paypalOrderId : `pp_${crypto.randomUUID().slice(0, 8)}`,
     status: 'paid',
     demo: !livePaid,
     stock_conflict: !taken.ok,
@@ -550,15 +639,17 @@ app.post('/api/checkout/paypal/record', async (req, res) => {
     shipping_address: details.address || null,
     address_problem: details.error || undefined,
     currency: 'GBP',
-    message: mode.paypal
-      ? 'PayPal payment recorded from client SDK.'
+    ...(verified ? { amount_paid: verified.pence / 100, payment_ref: verified.captureId || paypalOrderId, paypal_capture_id: verified.captureId || null } : {}),
+    message: livePaid
+      ? 'PayPal payment confirmed with PayPal by the server.'
       : 'Demo PayPal — no money taken. Set PAYPAL_CLIENT_ID for live PayPal buttons.',
     createdAt: new Date().toISOString(),
   };
   const saved = await saveOrder(order);
+  if (livePaid) req.session.paypalOrders = [...(req.session.paypalOrders || []), paypalOrderId].slice(-20);
   req.session.cart = emptyCart();
-  res.json({ order: { ...order, access_token: saved.access_token, order_number: saved.order_number } });
-});
+  return res.json({ order: { ...order, access_token: saved.access_token, order_number: saved.order_number } });
+}
 
 app.get('/', (_req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));

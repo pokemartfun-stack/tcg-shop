@@ -104,6 +104,28 @@ async function bannerRatio(url) {
   } catch { return null; }
 }
 
+// ---------------- Page theme stylesheet (CSP-friendly replacement for inline styles) ----------------
+const THEME_PATH = '/css/page-theme.css';
+const RATIO_RE = /^\d{1,5} \/ \d{1,5}$/;
+/** CSS for the page background variable + real banner ratio, from the current settings ('' if none). */
+function themeCss(s, ratio) {
+  const rules = [];
+  // okUrl() rejects quotes, brackets, backslashes and spaces, and encodeURI escapes anything else odd.
+  if (okUrl(s.background_image)) rules.push(`html.has-page-bg { --page-bg-image: url("${encodeURI(s.background_image)}"); }`);
+  if (okUrl(s.banner_image) && ratio && RATIO_RE.test(ratio)) rules.push(`#hero-img { aspect-ratio: ${ratio}; }`);
+  return rules.join('\n');
+}
+const themeVersion = (css) => require('crypto').createHash('sha256').update(css).digest('hex').slice(0, 12);
+
+async function themeHandler(req, res) {
+  const s = settingsStore.get();
+  const css = themeCss(s, await bannerRatio(s.banner_image));
+  res.setHeader('Content-Type', 'text/css; charset=UTF-8');
+  // The ?v= in the page link changes whenever the CSS changes, so a matching URL can be cached for good.
+  res.setHeader('Cache-Control', req.query && req.query.v === themeVersion(css) ? 'public, max-age=31536000, immutable' : 'no-cache');
+  res.end(req.method === 'HEAD' ? undefined : css);
+}
+
 /** Pure HTML transform (exported for tests). */
 function render(html, s, ratio, opts = {}) {
   let out = html;
@@ -115,11 +137,14 @@ function render(html, s, ratio, opts = {}) {
         ? `<a class="shop-tab active" href="${href}" data-tab="${id}" aria-current="page">`
         : `<a class="shop-tab" href="${href}" data-tab="${id}">`);
   }
-  // Page background: class + CSS variable on <html>, so the first paint already has it.
+  // Page background: class on <html>; the CSS variable (and the banner ratio) come from the small
+  // /css/page-theme.css stylesheet linked in <head>, so the first paint already has them without
+  // inline style attributes (the Content-Security-Policy allows no inline styles).
   if (okUrl(s.background_image)) {
-    out = out.replace('<html lang="en-GB">',
-      `<html lang="en-GB" class="has-page-bg" style="--page-bg-image: url(&quot;${esc(encodeURI(s.background_image))}&quot;)">`);
+    out = out.replace('<html lang="en-GB">', '<html lang="en-GB" class="has-page-bg">');
   }
+  const css = themeCss(s, ratio);
+  if (css) out = out.replace('</head>', `  <link rel="stylesheet" href="${THEME_PATH}?v=${themeVersion(css)}" />\n</head>`);
   // Logo + shop name in the nav.
   if (okUrl(s.logo_image)) {
     out = out.replace(/(<img class="brand-logo" src=")[^"]*(")/g, `$1${esc(s.logo_image)}$2`);
@@ -135,7 +160,7 @@ function render(html, s, ratio, opts = {}) {
   if (okUrl(s.banner_image)) {
     heroClasses.push('has-image');
     const alt = esc(`${s.shop_name || 'Po-ke Mart Fun'} — Pokémon trading cards, packs and collectibles`);
-    const img = `<img class="hero-img" id="hero-img" alt="${alt}" src="${esc(s.banner_image)}" fetchpriority="high"${ratio ? ` style="aspect-ratio: ${ratio}"` : ''} />`;
+    const img = `<img class="hero-img" id="hero-img" alt="${alt}" src="${esc(s.banner_image)}" fetchpriority="high" />`;
     // Our own animated banner GIF also has a much smaller animated WebP twin (public/images/banner.webp):
     // browsers that support it download that; the GIF stays as the fallback <img>.
     const gif = /^\/images\/banner\.gif(\?v=\d+)?$/.exec(s.banner_image);
@@ -150,6 +175,9 @@ function render(html, s, ratio, opts = {}) {
 }
 
 async function handler(req, res, next) {
+  if (req.path === THEME_PATH && (req.method === 'GET' || req.method === 'HEAD')) {
+    return themeHandler(req, res).catch((err) => { console.error('Page theme CSS failed:', err.message); res.status(500).end(); });
+  }
   const file = PAGES[req.path];
   if (!file || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
   try {
@@ -164,4 +192,4 @@ async function handler(req, res, next) {
   }
 }
 
-module.exports = { handler, render, bannerRatio };
+module.exports = { handler, render, bannerRatio, themeCss, THEME_PATH };

@@ -143,7 +143,7 @@ function getStripe() {
   return new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_webhook_only');
 }
 
-async function createStripeCheckoutSession({ stripe, lineItems, shipping, address, successUrl, cancelUrl, customerEmail, metadata }) {
+async function createStripeCheckoutSession({ stripe, lineItems, shipping, address, successUrl, cancelUrl, customerEmail, metadata, clientReferenceId }) {
   const shippingOption = buildStripeShipping(shipping);
   const session = await stripe.checkout.sessions.create({
     mode: 'payment',
@@ -155,6 +155,8 @@ async function createStripeCheckoutSession({ stripe, lineItems, shipping, addres
     success_url: successUrl,
     cancel_url: cancelUrl,
     customer_email: customerEmail || undefined,
+    // ties the session to the shopper's browser session (checked on the thank-you page)
+    client_reference_id: clientReferenceId || undefined,
   });
   return session;
 }
