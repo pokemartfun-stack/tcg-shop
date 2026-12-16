@@ -4,7 +4,7 @@ Small UK English TCG card shop you can run locally: product listings, cart, opti
 
 ## Stack
 
-- **Node.js 18+** + **Express**
+- **Node.js 20.9+** + **Express**
 - Static frontend in `public/`
 - Product catalogue: `data/products.json`
 - Users (optional accounts): `data/users.json` (scrypt password hashes)
@@ -186,6 +186,10 @@ How it works:
 
 - When `PAYPAL_CLIENT_ID` is set, the PayPal JS SDK button renders on the checkout page.
 - If the client ID is missing, use **Demo PayPal checkout** (records a fake order).
+- The server never trusts the browser: it asks PayPal's REST API for the order, captures it on the server
+  (only if the amount matches the server-priced basket in GBP and the cards are still in stock) and records it
+  only when PayPal says `COMPLETED`. This needs `PAYPAL_CLIENT_SECRET`, plus `PAYPAL_ENV=live` for real payments
+  (otherwise the PayPal sandbox is used). Without the secret, PayPal orders are refused.
 
 ## Scripts
 
