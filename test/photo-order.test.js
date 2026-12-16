@@ -1,6 +1,7 @@
 // Photo order: the JSON's photo / photos[] order decides the cover, whatever order files arrive in.
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const { adminLogin, adminTokenFrom } = require('./helpers/admin-login');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -33,7 +34,7 @@ before(async () => {
   server = app.listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
-  token = (await call('POST', '/api/admin/login', { password: 'pw' })).data.token;
+  token = await adminLogin(base, 'pw');
   const colours = { front: '#f00', back: '#00f', side: '#0f0', top: '#ff0', a1: '#f0f', a2: '#0ff', a3: '#888' };
   for (const [k, c] of Object.entries(colours)) jpg[k] = await sharp({ create: { width: 40, height: 40, channels: 3, background: c } }).jpeg().toBuffer();
 });

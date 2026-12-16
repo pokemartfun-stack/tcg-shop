@@ -5,6 +5,7 @@
 // Uses a FAKE Royal Mail client and a mocked GitHub — no network.
 const { describe, it, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
+const { adminLogin, adminTokenFrom } = require('./helpers/admin-login');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -31,6 +32,7 @@ process.env.STRIPE_PUBLISHABLE_KEY = 'pk_test_fake_for_tests';
 const WHSEC = 'whsec_rm_tests';
 process.env.STRIPE_WEBHOOK_SECRET = WHSEC;
 process.env.PAYPAL_CLIENT_ID = 'paypal-client-test';
+process.env.PAYPAL_CLIENT_SECRET = 'paypal-secret-test';
 const RM_KEY = 'rm-secret-key-1234567890';
 delete process.env.ROYALMAIL_API_KEY;
 delete process.env.ROYALMAIL_SERVICE_CODE;
@@ -120,6 +122,11 @@ payments.getStripe = () => ({
   } },
 });
 
+// ---- fake PayPal REST API: the server confirms each PayPal order (amount = the basket's quote) ----
+const paypal = require('../server/paypal');
+const paypalPaid = new Map(); // paypal order id -> "12.34"
+paypal.getOrder = async (id) => ({ id, status: 'COMPLETED', purchase_units: [{ amount: { currency_code: 'GBP', value: paypalPaid.get(id) }, payments: { captures: [{ id: 'CAP-' + id, status: 'COMPLETED', amount: { currency_code: 'GBP', value: paypalPaid.get(id) } }] } }] });
+
 const ordersStore = require('../server/orders-store');
 const app = require('../server/index');
 const BUYER = { email: 'brock@example.com', address: { name: 'Brock Harrison', line1: '1 Pewter Gym', line2: '', town: 'Leeds', county: 'West Yorkshire', postcode: 'ls1 4ap', phone: '07700 900456' } };
@@ -130,7 +137,7 @@ before(async () => {
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
   const r = await fetch(base + '/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'rm-test-owner' }) });
-  adminToken = (await r.json()).token;
+  adminToken = adminTokenFrom(r.headers);
 });
 after(() => {
   server.close();
@@ -159,6 +166,7 @@ async function basket(lines) {
 }
 async function paypalOrder(lines, paypalOrderId, buyer = BUYER) {
   const shopper = await basket(lines);
+  paypalPaid.set(paypalOrderId, (await call('GET', '/api/checkout/quote', null, { shopper })).data.total.toFixed(2));
   const r = await call('POST', '/api/checkout/paypal/record', { ...buyer, paypalOrderId }, { shopper });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   await royalmail.flush();

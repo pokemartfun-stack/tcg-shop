@@ -1,6 +1,7 @@
 // GitHub persistence with a mocked GitHub API (no network).
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const { adminLogin, adminTokenFrom } = require('./helpers/admin-login');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -47,7 +48,7 @@ before(async () => {
   server = app.listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
-  token = (await (await realFetch(base + '/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'pw' }) })).json()).token;
+  token = adminTokenFrom((await realFetch(base + '/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'pw' }) })).headers);
 });
 after(() => { server.close(); global.fetch = realFetch; fs.rmSync(tmpDir, { recursive: true, force: true }); });
 

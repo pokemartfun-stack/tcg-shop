@@ -1,6 +1,7 @@
 // Order storage (private GitHub repo, mocked) + admin Sales API + cost price privacy.
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const { adminLogin, adminTokenFrom } = require('./helpers/admin-login');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -85,7 +86,7 @@ before(async () => {
   server = app.listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
-  admin = (await call('POST', '/api/admin/login', { password: 'owner-secret' })).data.token;
+  admin = await adminLogin(base, 'owner-secret');
 });
 after(() => { server.close(); global.fetch = realFetch; fs.rmSync(tmpDir, { recursive: true, force: true }); });
 

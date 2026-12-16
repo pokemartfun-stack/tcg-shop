@@ -1,6 +1,7 @@
 // Shop tabs (Cards & Lots / Sealed Products / Accessories & Merch) and category mapping.
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const { adminLogin } = require('./helpers/admin-login');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -148,9 +149,7 @@ describe('server-rendered tabs', () => {
 
   it('admin can set a product category (moves it to another tab)', async () => {
     process.env.ADMIN_PASSWORD = 'owner-secret';
-    const login = await (await fetch(`${base}/api/admin/login`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'owner-secret' }),
-    })).json();
+    const login = { token: await adminLogin(base, 'owner-secret') };
     const h = { 'Content-Type': 'application/json', Authorization: `Bearer ${login.token}` };
     const add = await fetch(`${base}/api/admin/products`, {
       method: 'POST', headers: h,
@@ -166,9 +165,7 @@ describe('server-rendered tabs', () => {
 
   it('rejects an unknown category on add and does not create the product', async () => {
     process.env.ADMIN_PASSWORD = 'owner-secret';
-    const login = await (await fetch(`${base}/api/admin/login`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'owner-secret' }),
-    })).json();
+    const login = { token: await adminLogin(base, 'owner-secret') };
     const h = { 'Content-Type': 'application/json', Authorization: `Bearer ${login.token}` };
     const add = await fetch(`${base}/api/admin/products`, {
       method: 'POST', headers: h,
@@ -182,9 +179,7 @@ describe('server-rendered tabs', () => {
 
   it('JSON upload can override the category so items land in another tab, and leaves other listings alone', async () => {
     process.env.ADMIN_PASSWORD = 'owner-secret';
-    const login = await (await fetch(`${base}/api/admin/login`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'owner-secret' }),
-    })).json();
+    const login = { token: await adminLogin(base, 'owner-secret') };
     const before = await (await fetch(`${base}/api/products`)).json();
     const beforeCats = Object.fromEntries(before.map((p) => [p.id, p.category]));
 

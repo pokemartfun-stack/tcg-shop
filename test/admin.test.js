@@ -1,5 +1,6 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const { adminTokenFrom } = require('./helpers/admin-login');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -27,7 +28,7 @@ async function call(method, url, body, token) {
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, data: await res.json().catch(() => ({})) };
+  return { status: res.status, data: await res.json().catch(() => ({})), headers: res.headers };
 }
 
 describe('admin auth', () => {
@@ -50,7 +51,7 @@ describe('admin product management', () => {
     process.env.ADMIN_PASSWORD = 'owner-secret';
     const r = await call('POST', '/api/admin/login', { password: 'owner-secret' });
     assert.equal(r.status, 200);
-    token = r.data.token;
+    token = adminTokenFrom(r.headers);
   });
 
   it('adds, edits and removes a card (visible on the shop instantly)', async () => {

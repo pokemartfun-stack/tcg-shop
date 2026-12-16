@@ -4,6 +4,7 @@
 // totals/CSV/Excel/PDF exports, admin permissions.
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const { adminLogin, adminTokenFrom } = require('./helpers/admin-login');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -67,7 +68,7 @@ before(async () => {
   server = app.listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
-  token = (await admin('POST', '/login', { password: process.env.ADMIN_PASSWORD })).data.token;
+  token = await adminLogin(base, process.env.ADMIN_PASSWORD);
 });
 after(() => { server.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 

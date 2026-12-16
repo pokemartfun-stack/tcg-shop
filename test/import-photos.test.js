@@ -1,5 +1,6 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const { adminLogin, adminTokenFrom } = require('./helpers/admin-login');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -42,7 +43,7 @@ before(async () => {
   server = app.listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
-  token = (await json('POST', '/api/admin/login', { password: 'owner-secret' })).data.token;
+  token = await adminLogin(base, 'owner-secret');
   jpgBig = await sharp({ create: { width: 2400, height: 1800, channels: 3, background: '#c33' } }).jpeg().toBuffer();
   png = await sharp({ create: { width: 300, height: 400, channels: 4, background: '#3c3' } }).png().toBuffer();
 });

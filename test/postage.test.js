@@ -1,6 +1,7 @@
 // Postage: Royal Mail Tracked 48, one charge per order at the largest band in the basket.
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const { adminLogin, adminTokenFrom } = require('./helpers/admin-login');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -170,7 +171,7 @@ describe('checkout charges postage (server-side)', () => {
     server = app.listen(0);
     await new Promise((r) => server.once('listening', r));
     base = `http://127.0.0.1:${server.address().port}`;
-    adminToken = (await call('POST', '/api/admin/login', { password: 'owner-secret' })).data.token;
+    adminToken = await adminLogin(base, 'owner-secret');
   });
   after(() => { server.close(); fs.rmSync(tmpDir, { recursive: true, force: true }); });
 

@@ -2,6 +2,7 @@
 // Two-factor admin login: TOTP, drift, replay, backup codes, emergency reset, and the login flow.
 const { describe, it, before, after, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
+const { adminTokenFrom } = require('./helpers/admin-login');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -201,16 +202,16 @@ describe('admin login with 2FA', () => {
   async function enable2fa() {
     const login = await call('POST', '/api/admin/login', { password: 'owner-secret' }, { ip: '198.51.100.40' });
     assert.equal(login.status, 200);
-    assert.ok(login.data.token);
-    const setup = await call('POST', '/api/admin/security/2fa/setup', {}, { admin: login.data.token });
+    assert.ok(adminTokenFrom(login.headers));
+    const setup = await call('POST', '/api/admin/security/2fa/setup', {}, { admin: adminTokenFrom(login.headers) });
     assert.equal(setup.status, 200);
     assert.ok(setup.data.secret);
     assert.match(setup.data.qrDataUrl, /^data:image\/png;base64,/);
     const now = Math.floor(Date.now() / 1000);
-    const confirm = await call('POST', '/api/admin/security/2fa/confirm', { code: codeAt(setup.data.secret, 0, now) }, { admin: login.data.token });
+    const confirm = await call('POST', '/api/admin/security/2fa/confirm', { code: codeAt(setup.data.secret, 0, now) }, { admin: adminTokenFrom(login.headers) });
     assert.equal(confirm.status, 200, confirm.data && confirm.data.error);
     assert.equal((confirm.data.backupCodes || []).length, 10);
-    return { token: login.data.token, secret: setup.data.secret, backupCodes: confirm.data.backupCodes, confirmTime: now };
+    return { token: adminTokenFrom(login.headers), secret: setup.data.secret, backupCodes: confirm.data.backupCodes, confirmTime: now };
   }
 
   it('signs in with only the password when 2FA is not set up, and has no 2FA cookie side effects', async () => {
@@ -218,9 +219,9 @@ describe('admin login with 2FA', () => {
     assert.equal(r.status, 200);
     assert.equal(r.data.ok, true);
     assert.equal(r.data.needs2fa, undefined);
-    assert.ok(r.data.token);
+    assert.ok(adminTokenFrom(r.headers));
     assert.match(r.cookie, /admin=/);
-    const products = await call('GET', '/api/admin/products', null, { admin: r.data.token });
+    const products = await call('GET', '/api/admin/products', null, { admin: adminTokenFrom(r.headers) });
     assert.equal(products.status, 200);
   });
 
@@ -231,7 +232,7 @@ describe('admin login with 2FA', () => {
     assert.equal(step1.status, 200);
     assert.equal(step1.data.needs2fa, true);
     assert.ok(step1.data.pending);
-    assert.equal(step1.data.token, undefined);
+    assert.equal(adminTokenFrom(step1.headers), null);
     assert.doesNotMatch(step1.cookie || '', /admin=/);
 
     const blocked = await call('GET', '/api/admin/products', null, { admin: step1.data.pending });
@@ -244,7 +245,7 @@ describe('admin login with 2FA', () => {
     const next = codeAt(secret, 30);
     const ok = await call('POST', '/api/admin/login/2fa', { pending: step1.data.pending, code: next }, { ip: '198.51.100.42' });
     assert.equal(ok.status, 200, ok.data && ok.data.error);
-    assert.ok(ok.data.token);
+    assert.ok(adminTokenFrom(ok.headers));
     assert.match(ok.cookie, /admin=/);
 
     // New password step, then try the same next-step code again (replay).
@@ -262,8 +263,8 @@ describe('admin login with 2FA', () => {
     const used = backupCodes[0];
     const ok = await call('POST', '/api/admin/login/2fa', { pending: step1.data.pending, backupCode: used.toLowerCase() }, { ip: '198.51.100.43' });
     assert.equal(ok.status, 200, ok.data && ok.data.error);
-    assert.ok(ok.data.token);
-    const st = await call('GET', '/api/admin/security', null, { admin: ok.data.token });
+    assert.ok(adminTokenFrom(ok.headers));
+    const st = await call('GET', '/api/admin/security', null, { admin: adminTokenFrom(ok.headers) });
     assert.equal(st.data.backupCodesRemaining, 9);
 
     const step1b = await call('POST', '/api/admin/login', { password: 'owner-secret' }, { ip: '198.51.100.43' });
@@ -303,7 +304,7 @@ describe('admin login with 2FA', () => {
     resetAuth();
     const login = await call('POST', '/api/admin/login', { password: 'owner-secret' }, { ip: '198.51.100.45' });
     assert.equal(login.status, 200);
-    assert.ok(login.data.token);
+    assert.ok(adminTokenFrom(login.headers));
     assert.equal(login.data.needs2fa, undefined);
   });
 

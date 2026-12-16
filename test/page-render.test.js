@@ -45,10 +45,22 @@ describe('server-rendered banner + background (settings with ?v= query strings)'
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('cache-control'), 'no-cache');
     const html = await res.text();
-    assert.match(html, /<html lang="en-GB" class="has-page-bg" style="--page-bg-image: url\(&quot;\/images\/background\.jpg\?v=1792615705908&quot;\)">/);
+    assert.match(html, /<html lang="en-GB" class="has-page-bg">/);
     const img = html.match(/<img class="hero-img" id="hero-img"[^>]*>/)[0];
     assert.match(img, /src="\/images\/banner\.gif\?v=1792615696500"/);
-    assert.match(img, /aspect-ratio: 1200 \/ 300/);
+    // Background + real banner ratio come from a linked stylesheet (CSP: no inline style attributes).
+    assert.doesNotMatch(html, /\sstyle="/);
+    const link = html.match(/<link rel="stylesheet" href="(\/css\/page-theme\.css\?v=[0-9a-f]{12})" \/>/);
+    assert.ok(link, 'page-theme.css linked');
+    const css = await fetch(base + link[1]);
+    assert.equal(css.status, 200);
+    assert.match(css.headers.get('content-type'), /text\/css/);
+    assert.match(css.headers.get('cache-control'), /immutable/);
+    const text = await css.text();
+    assert.match(text, /html\.has-page-bg \{ --page-bg-image: url\("\/images\/background\.jpg\?v=1792615705908"\); \}/);
+    assert.match(text, /#hero-img \{ aspect-ratio: 1200 \/ 300; \}/);
+    // an old/unknown version is served fresh (no long cache)
+    assert.equal((await fetch(base + '/css/page-theme.css?v=old')).headers.get('cache-control'), 'no-cache');
     assert.doesNotMatch(img, /\shidden/);
     assert.match(html, /<section class="hero-banner has-image" id="hero-banner"/);
     assert.doesNotMatch(html, /show-text/);

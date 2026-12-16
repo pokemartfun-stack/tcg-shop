@@ -5,6 +5,7 @@
 // never breaking the order/webhook (and never leaking the password), admin status + resend.
 const { describe, it, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
+const { adminLogin, adminTokenFrom } = require('./helpers/admin-login');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -81,7 +82,7 @@ async function admin(method, url, body, token) {
   return { status: res.status, data: await res.json().catch(() => ({})) };
 }
 let tokenCache;
-async function adminToken() { if (!tokenCache) tokenCache = (await admin('POST', '/login', { password: process.env.ADMIN_PASSWORD })).data.token; return tokenCache; }
+async function adminToken() { if (!tokenCache) tokenCache = await adminLogin(base, process.env.ADMIN_PASSWORD); return tokenCache; }
 
 describe('order confirmation email', () => {
   it('is sent once when an order is paid, with the right contents', async () => {

@@ -3,6 +3,7 @@
 // session cookie Secure flag, admin login rate limit, and fees hidden from public settings.
 const { describe, it, before, after, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
+const { adminTokenFrom } = require('./helpers/admin-login');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -153,7 +154,8 @@ describe('security headers and session cookie', () => {
       assert.equal(r.headers.get('x-frame-options'), 'SAMEORIGIN', url);
       if (url.startsWith('/api/customer-orders')) continue;
       assert.equal(r.headers.get('referrer-policy'), 'strict-origin-when-cross-origin', url);
-      assert.equal(r.headers.get('content-security-policy'), "frame-ancestors 'self'", url);
+      assert.match(r.headers.get('content-security-policy'), /frame-ancestors 'self'/, url);
+      assert.match(r.headers.get('content-security-policy'), /default-src 'self'/, url);
       assert.equal(r.headers.get('x-powered-by'), null, url);
       assert.equal(r.headers.get('strict-transport-security'), null, url);
     }
@@ -247,7 +249,7 @@ describe('public settings hide admin-only fee estimates', () => {
 
     const login = await call('POST', '/api/admin/login', { password: 'owner-secret' }, { ip: '198.51.100.30' });
     assert.equal(login.status, 200);
-    const adm = await call('GET', '/api/admin/settings', null, { admin: login.data.token });
+    const adm = await call('GET', '/api/admin/settings', null, { admin: adminTokenFrom(login.headers) });
     assert.equal(adm.status, 200);
     assert.ok(adm.data.fees);
     assert.equal(typeof adm.data.fees.stripe.percent, 'number');
